@@ -138,12 +138,11 @@ describe('FaceDetector', () => {
     jest.spyOn(modelLoader, 'isFaceModelLoaded').mockReturnValue(true);
     jest.spyOn(modelLoader, 'loadFaceDetectionModel').mockResolvedValue(undefined);
     
-    // Mock frame extraction
-    jest.spyOn(frameExtractor, 'extractFrames').mockResolvedValue([
-      createMockCanvas(),
-      createMockCanvas(),
-      createMockCanvas()
-    ]);
+    // Mock frame extraction: one canvas per requested timestamp
+    jest.spyOn(frameExtractor, 'extractFrames').mockImplementation(
+      async (_video: HTMLVideoElement, timestamps: number[]) =>
+        timestamps.map(() => createMockCanvas())
+    );
     
     // Mock canvasToBlob for thumbnail extraction
     jest.spyOn(frameExtractor, 'canvasToBlob').mockResolvedValue(
@@ -352,13 +351,13 @@ describe('FaceDetector', () => {
         samplingRate: 2.0 // Every 2 seconds
       });
       
-      // Should extract frames at 0, 2, 4, 6, 8 seconds (5 frames)
+      // Should extract frames at 0, 2, 4, 6, 8 seconds (5 frames), one per call
       expect(frameExtractor.extractFrames).toHaveBeenCalled();
-      const timestamps = (frameExtractor.extractFrames as jest.Mock).mock.calls[0][1];
-      
-      expect(timestamps.length).toBeGreaterThanOrEqual(5);
-      expect(timestamps[0]).toBe(0);
-      expect(timestamps[1]).toBe(2);
+      const timestamps = (frameExtractor.extractFrames as jest.Mock).mock.calls.flatMap(
+        (call) => call[1] as number[]
+      );
+
+      expect(timestamps).toEqual([0, 2, 4, 6, 8]);
     });
 
     it('should return correct FaceDetection structure', async () => {
@@ -380,8 +379,9 @@ describe('FaceDetector', () => {
     });
 
     it('should calculate average face count correctly', async () => {
-      const video = createMockVideo();
-      
+      // 6s at the default 2s sampling rate = 3 sampled frames
+      const video = createMockVideo({ duration: 6 });
+
       // Mock varying face counts across frames
       let callCount = 0;
       (faceapi.detectAllFaces as jest.Mock).mockImplementation(() => {
@@ -390,10 +390,11 @@ describe('FaceDetector', () => {
         if (callCount === 2) return Promise.resolve([createMockFaceDetection(), createMockFaceDetection()]);
         return Promise.resolve([createMockFaceDetection()]);
       });
-      
+
       const result = await detector.detect(video);
-      
+
       // Average: (1 + 2 + 1) / 3 = 1.33
+      expect(faceapi.detectAllFaces).toHaveBeenCalledTimes(3);
       expect(result.averageCount).toBeCloseTo(1.33, 2);
     });
 
@@ -500,7 +501,9 @@ describe('FaceDetector', () => {
         samplingRate: 5.0 // Every 5 seconds
       });
       
-      const timestamps = (frameExtractor.extractFrames as jest.Mock).mock.calls[0][1];
+      const timestamps = (frameExtractor.extractFrames as jest.Mock).mock.calls.flatMap(
+        (call) => call[1] as number[]
+      );
       
       // Should sample at 0, 5, 10, 15
       expect(timestamps).toContain(0);
@@ -516,12 +519,98 @@ describe('FaceDetector', () => {
       
       await detector.detect(video);
       
-      const timestamps = (frameExtractor.extractFrames as jest.Mock).mock.calls[0][1];
+      const timestamps = (frameExtractor.extractFrames as jest.Mock).mock.calls.flatMap(
+        (call) => call[1] as number[]
+      );
       
       // Default sampling rate is 2.0 seconds
       expect(timestamps).toContain(0);
       expect(timestamps).toContain(2);
       expect(timestamps).toContain(4);
+    });
+
+    it('should reject a non-positive samplingRate instead of hanging', async () => {
+      const video = createMockVideo();
+
+      await expect(detector.detect(video, { samplingRate: 0 })).rejects.toThrow(
+        VideoIntelError
+      );
+      await expect(detector.detect(video, { samplingRate: -1 })).rejects.toThrow(
+        VideoIntelError
+      );
+      expect(frameExtractor.extractFrames).not.toHaveBeenCalled();
+    });
+
+    it('should reject confidence and thumbnailQuality outside 0-1', async () => {
+      const video = createMockVideo();
+
+      await expect(detector.detect(video, { confidence: 5 })).rejects.toThrow(
+        VideoIntelError
+      );
+      await expect(
+        detector.detect(video, {
+          confidence: 0.5,
+          returnCoordinates: true,
+          returnThumbnails: true,
+          thumbnailQuality: 2,
+        })
+      ).rejects.toThrow(VideoIntelError);
+    });
+
+    it('should reject an unknown thumbnailFormat', async () => {
+      const video = createMockVideo();
+
+      await expect(
+        detector.detect(video, {
+          returnCoordinates: true,
+          returnThumbnails: true,
+          // @ts-expect-error - deliberately invalid value
+          thumbnailFormat: 'webp',
+        })
+      ).rejects.toThrow(VideoIntelError);
+    });
+
+    it('should extract one frame at a time so memory stays flat', async () => {
+      const video = createMockVideo({ duration: 10 });
+
+      (faceapi.detectAllFaces as jest.Mock).mockResolvedValue([]);
+
+      await detector.detect(video, { samplingRate: 2 });
+
+      const calls = (frameExtractor.extractFrames as jest.Mock).mock.calls;
+      expect(calls).toHaveLength(5);
+      for (const call of calls) {
+        expect(call[1]).toHaveLength(1);
+      }
+    });
+
+    it('should report progress up to 100', async () => {
+      const video = createMockVideo({ duration: 6 });
+      const progress: number[] = [];
+
+      (faceapi.detectAllFaces as jest.Mock).mockResolvedValue([]);
+
+      await detector.detect(video, {
+        samplingRate: 2,
+        onProgress: (p) => progress.push(p),
+      });
+
+      expect(progress).toEqual([33, 67, 100]);
+    });
+
+    it('should not fail detection when the progress callback throws', async () => {
+      const video = createMockVideo({ duration: 4 });
+
+      (faceapi.detectAllFaces as jest.Mock).mockResolvedValue([]);
+
+      const result = await detector.detect(video, {
+        samplingRate: 2,
+        onProgress: () => {
+          throw new Error('callback exploded');
+        },
+      });
+
+      expect(result.detected).toBe(false);
     });
   });
 
@@ -745,13 +834,10 @@ describe('FaceDetector', () => {
 
     it('should handle edge case with no frames extracted', async () => {
       const video = createMockVideo();
-      
+
       jest.spyOn(frameExtractor, 'extractFrames').mockResolvedValue([]);
-      
-      const result = await detector.detect(video);
-      
-      expect(result.detected).toBe(false);
-      expect(result.averageCount).toBe(0);
+
+      await expect(detector.detect(video)).rejects.toThrow(VideoIntelError);
     });
   });
 

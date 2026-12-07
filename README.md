@@ -217,7 +217,8 @@ const facesWithThumbnails = await VideoIntel.detectFaces(videoFile, {
   returnCoordinates: true,
   returnThumbnails: true,     // Extract cropped face images
   thumbnailFormat: 'jpeg',    // 'jpeg' or 'png'
-  thumbnailQuality: 0.9       // JPEG quality (0-1)
+  thumbnailQuality: 0.9,      // JPEG quality (0-1)
+  onProgress: (progress) => console.log(`${progress}%`)  // 0-100 per sampled frame
 });
 
 // Display detected faces
@@ -242,6 +243,25 @@ const analysis = await VideoIntel.analyze(videoFile, {
   thumbnails: { count: 5 }
 });
 ```
+
+### Model weights and bundle size
+
+Face detection is built on [face-api.js](https://github.com/justadudewhohacks/face-api.js). It is
+loaded on demand, so the core library stays small: importing VideoIntel.js does not pull in
+TensorFlow.js, and only a call to `detectFaces()` (or `analyze({ faces: true })`) loads it.
+
+The TinyFaceDetector weights (~190KB) are fetched on first use from a **pinned commit** of the
+face-api.js repository:
+
+```
+https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js@a86f011/weights
+```
+
+- Your video never leaves the browser — only the model weights are downloaded.
+- To keep model traffic on your own origin, host the `weights` folder yourself and pass a URL:
+  `detectFaces(file, { modelUrl: '/models/face-api' })` (see `ModelLoader.loadFaceDetectionModel`).
+- The `<script>` (UMD) build bundles face-api.js and has no separate chunk to fetch, so it is
+  larger — prefer the npm/ESM build if bundle size matters.
 
 ---
 
@@ -306,9 +326,34 @@ Detect faces in videos with optional coordinates and thumbnails.
 - `returnThumbnails`: Extract cropped face images (default: false)
 - `thumbnailFormat`: `'jpeg' | 'png'` (default: 'jpeg')
 - `thumbnailQuality`: JPEG quality 0-1 (default: 0.8)
-- `samplingRate`: Sampling interval in seconds (default: 2)
+- `samplingRate`: Sampling interval in seconds, must be > 0 (default: 2)
+- `onProgress`: `(progress: number) => void` called with 0-100
+
+Invalid values (`confidence` or `thumbnailQuality` outside 0-1, a `samplingRate` of 0 or less,
+`returnThumbnails` without `returnCoordinates`) throw a `VideoIntelError` before any frame is
+processed.
 
 **Returns**: `Promise<FaceDetection>`
+
+```typescript
+interface FaceDetection {
+  detected: boolean;          // Whether any face was found in the video
+  averageCount: number;       // Average faces per sampled frame
+  frames: FaceFrame[];        // Empty unless returnCoordinates was true
+}
+
+interface FaceFrame {
+  timestamp: number;          // Seconds into the video
+  faces: Face[];
+}
+
+interface Face {
+  x: number; y: number;       // Bounding box, top-left, in video pixels
+  width: number; height: number;
+  confidence: number;         // 0-1
+  thumbnail?: Blob;           // Only when returnThumbnails was true
+}
+```
 
 ### `VideoIntel.getMetadata(video)`
 
@@ -489,7 +534,13 @@ Please ensure:
 - [x] Browser compatibility
 
 ### Phase 2: Advanced AI Features (In Progress)
-- [x] 👤 **Face Detection** - Identify and track faces in videos ✅
+- [x] 👤 **Face Detection** - Detect faces with bounding boxes and face thumbnails ✅
+  - [x] TinyFaceDetector model, lazy-loaded (core bundle stays ~100KB)
+  - [x] Sampling rate, confidence threshold, thumbnail extraction, progress callback
+  - [x] Works standalone and via `analyze({ faces: true })`
+  - [ ] SSD MobileNet detector for small/angled faces
+  - [ ] Face tracking (same face across frames)
+  - [ ] Face recognition, landmarks, and quality scoring
 - [ ] 🔍 **Object Detection** - Recognize 80+ common objects (COCO dataset)
 - [ ] 📊 **Quality Assessment** - Automatic video quality scoring
 - [ ] 🎬 **Action Recognition** - Detect activities and movements

@@ -1,16 +1,19 @@
 /**
  * Face Detection Model Configuration
- * 
- * This module provides centralized configuration for face detection models,
- * including CDN URLs, model characteristics, and browser compatibility information.
- * 
+ *
+ * Centralized configuration for the face detection model: where the weights
+ * are fetched from and which browser APIs the detector needs.
+ *
  * @module models/faceModelConfig
  */
 
 /**
  * Model types supported by VideoIntel.js face detection
+ *
+ * Only the TinyFaceDetector is wired up today; it is ~190KB and runs at
+ * roughly 50-100ms per frame, which suits sampling a video every second or two.
  */
-export type FaceModelType = 'tiny' | 'ssd';
+export type FaceModelType = 'tiny';
 
 /**
  * Model configuration interface
@@ -18,96 +21,41 @@ export type FaceModelType = 'tiny' | 'ssd';
 export interface FaceModelConfig {
   /** Base URL for model weights (CDN or local) */
   baseUrl: string;
-  /** Model size in bytes */
+  /** Approximate model size in bytes */
   sizeBytes: number;
-  /** Estimated loading time on fast connection (milliseconds) */
-  estimatedLoadTime: number;
-  /** Estimated inference time per frame (milliseconds) */
-  estimatedInferenceTime: number;
-  /** Minimum browser versions required */
-  browserSupport: {
-    chrome: number;
-    firefox: number;
-    safari: number;
-    edge: number;
-  };
   /** Model description */
   description: string;
 }
 
 /**
- * CDN configuration for face-api.js models
- * 
- * Primary: jsDelivr CDN with GitHub repository (fast, global CDN with caching)
- * Fallback: Raw GitHub content (direct from repository)
- * Local: Local hosting option (if models are downloaded)
- * 
- * Note: These URLs point to the directory containing model weight files.
- * face-api.js will append the specific model filenames automatically.
- * The URL must NOT end with a trailing slash.
- * 
- * IMPORTANT: The npm packages on jsdelivr/unpkg do NOT include the weights directory.
- * We must use GitHub repository URLs instead.
- * 
- * Verified working URLs (tested 2024-12-02):
- * ✅ jsDelivr GitHub: https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js@master/weights
- * ✅ Raw GitHub: https://raw.githubusercontent.com/justadudewhohacks/face-api.js/master/weights
+ * Weights location for face-api.js models
+ *
+ * The npm packages on jsDelivr/unpkg do NOT ship the weights directory, so the
+ * weights are served from the GitHub repository at a pinned commit. Pinning
+ * matters: the upstream project is unmaintained, and an unpinned `@master`
+ * reference would let the model change (or disappear) under users' feet.
+ *
+ * The URL must NOT end with a trailing slash; face-api.js appends the weight
+ * filenames itself.
  */
+const FACE_API_WEIGHTS_COMMIT = 'a86f011d72124e5fb93e59d5c4ab98f699dd5c9c';
+
 export const CDN_URLS = {
-  // Primary: jsDelivr CDN serving GitHub files (fast, with caching)
-  primary: 'https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js@master/weights',
-  // Fallback: Raw GitHub content (direct from repository, no CDN caching)
-  fallback: 'https://raw.githubusercontent.com/justadudewhohacks/face-api.js/master/weights',
-  // Local hosting (if you download models to public directory)
+  /** Primary: jsDelivr serving the pinned GitHub commit */
+  primary: `https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js@${FACE_API_WEIGHTS_COMMIT}/weights`,
+  /** Fallback: raw.githubusercontent.com for the same pinned commit */
+  fallback: `https://raw.githubusercontent.com/justadudewhohacks/face-api.js/${FACE_API_WEIGHTS_COMMIT}/weights`,
+  /** Local hosting (when weights are served from your own origin) */
   local: '/models/face-api',
 } as const;
 
 /**
  * TinyFaceDetector model configuration
- * 
- * Characteristics:
- * - Smallest model (~190KB)
- * - Fastest inference (~50-100ms per frame on modern hardware)
- * - Good accuracy for most use cases
- * - Recommended for most applications
  */
 export const TINY_FACE_DETECTOR_CONFIG: FaceModelConfig = {
   baseUrl: CDN_URLS.primary,
   sizeBytes: 190 * 1024, // ~190KB
-  estimatedLoadTime: 1500, // 1.5 seconds on fast connection
-  estimatedInferenceTime: 75, // 75ms average per frame
-  browserSupport: {
-    chrome: 57, // Chrome 57+ (March 2017)
-    firefox: 52, // Firefox 52+ (March 2017)
-    safari: 11, // Safari 11+ (September 2017)
-    edge: 79, // Edge 79+ (Chromium-based, January 2020)
-  },
   description: 'Lightweight face detector with good accuracy. Best for real-time applications.',
-};
-
-/**
- * SSD MobileNet V1 model configuration
- * 
- * Characteristics:
- * - Larger model (~5MB)
- * - Slower inference (~200-400ms per frame)
- * - Better accuracy, especially for small/angled faces
- * - Recommended for high-accuracy requirements
- * 
- * Note: Not implemented yet, reserved for future enhancement
- */
-export const SSD_MOBILENET_CONFIG: FaceModelConfig = {
-  baseUrl: CDN_URLS.primary,
-  sizeBytes: 5 * 1024 * 1024, // ~5MB
-  estimatedLoadTime: 3000, // 3 seconds on fast connection
-  estimatedInferenceTime: 300, // 300ms average per frame
-  browserSupport: {
-    chrome: 57,
-    firefox: 52,
-    safari: 11,
-    edge: 79,
-  },
-  description: 'Higher accuracy face detector. Better for challenging conditions and small faces.',
 };
 
 /**
@@ -116,9 +64,6 @@ export const SSD_MOBILENET_CONFIG: FaceModelConfig = {
 export function getModelConfig(modelType: FaceModelType): FaceModelConfig {
   switch (modelType) {
     case 'tiny':
-      return TINY_FACE_DETECTOR_CONFIG;
-    case 'ssd':
-      return SSD_MOBILENET_CONFIG;
     default:
       return TINY_FACE_DETECTOR_CONFIG;
   }
@@ -143,15 +88,14 @@ export const RETRY_CONFIG = {
 
 /**
  * Browser compatibility check
- * 
- * Checks if the current browser meets minimum requirements for face detection.
- * This is a basic check - face-api.js will do more thorough validation.
+ *
+ * Checks for the APIs face detection needs before attempting a model download.
+ * face-api.js does its own validation on top of this.
  */
 export function checkBrowserCompatibility(): {
   supported: boolean;
   reason?: string;
 } {
-  // Check for required browser APIs
   if (typeof HTMLCanvasElement === 'undefined') {
     return {
       supported: false,
@@ -166,7 +110,6 @@ export function checkBrowserCompatibility(): {
     };
   }
 
-  // Check for Canvas 2D context
   try {
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d');
@@ -185,47 +128,3 @@ export function checkBrowserCompatibility(): {
 
   return { supported: true };
 }
-
-/**
- * Calculate expected loading time based on connection speed
- * 
- * @param modelType - Type of model to load
- * @param connectionSpeed - Estimated download speed in Mbps (optional)
- * @returns Estimated loading time in milliseconds
- */
-export function estimateLoadingTime(
-  modelType: FaceModelType,
-  connectionSpeed?: number
-): number {
-  const config = getModelConfig(modelType);
-  
-  // If no connection speed provided, use conservative estimate
-  if (!connectionSpeed) {
-    return config.estimatedLoadTime;
-  }
-  
-  // Calculate based on model size and connection speed
-  // Convert Mbps to bytes per second: Mbps * 1000000 / 8
-  const bytesPerSecond = (connectionSpeed * 1000000) / 8;
-  const downloadTimeMs = (config.sizeBytes / bytesPerSecond) * 1000;
-  
-  // Add 500ms overhead for parsing and initialization
-  return Math.ceil(downloadTimeMs + 500);
-}
-
-/**
- * Performance recommendations based on model type
- */
-export const PERFORMANCE_RECOMMENDATIONS = {
-  tiny: {
-    samplingRate: 2, // Check every 2 seconds
-    maxVideoLength: 600, // 10 minutes
-    recommendedFor: 'Real-time analysis, long videos, mobile devices',
-  },
-  ssd: {
-    samplingRate: 3, // Check every 3 seconds (slower inference)
-    maxVideoLength: 300, // 5 minutes
-    recommendedFor: 'High-accuracy requirements, short videos, desktop only',
-  },
-} as const;
-

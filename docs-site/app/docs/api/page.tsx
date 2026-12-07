@@ -250,7 +250,8 @@ colors.forEach(color => {
   returnThumbnails?: boolean;       // Extract face images (default: false)
   thumbnailFormat?: 'jpeg' | 'png'; // Image format (default: 'jpeg')
   thumbnailQuality?: number;        // JPEG quality 0-1 (default: 0.8)
-  samplingRate?: number;            // Sampling interval in seconds (default: 2)
+  samplingRate?: number;            // Sampling interval in seconds, > 0 (default: 2)
+  onProgress?: (progress: number) => void; // Detection progress, 0-100
 }
 
 // Basic detection (count only)
@@ -317,11 +318,24 @@ facesWithThumbnails.frames.forEach(frame => {
           📝 Important Note
         </p>
         <p className="text-sm text-yellow-700 dark:text-yellow-300">
-          <code>returnThumbnails: true</code> requires <code>returnCoordinates: true</code>.
-          The first call will load the face detection model (~190KB) from CDN, which takes ~2
-          seconds. Subsequent calls reuse the cached model.
+          <code>returnThumbnails: true</code> requires <code>returnCoordinates: true</code>, and
+          invalid option values throw a <code>VideoIntelError</code> before any frame is processed.
+          The first call loads the face detection model (~190KB) from a pinned CDN commit, which
+          takes ~2 seconds; subsequent calls reuse the cached model. face-api.js is loaded on
+          demand, so it is not part of the core bundle.
         </p>
       </div>
+
+      <h4>Progress tracking</h4>
+      <CodeBlock
+        language="typescript"
+        code={`const faces = await videoIntel.detectFaces(file, {
+  samplingRate: 1,
+  onProgress: (progress) => {
+    console.log(\`Detected on \${progress}% of sampled frames\`);
+  }
+});`}
+      />
 
       <h3 id="get-metadata">getMetadata(videoInput)</h3>
       <p>Extract technical metadata from the video file.</p>

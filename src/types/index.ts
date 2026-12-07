@@ -144,6 +144,9 @@ export interface FaceOptions {
   
   /** Sampling rate in seconds between frame analysis. Default: 2 */
   samplingRate?: number;
+
+  /** Called with detection progress, 0-100 */
+  onProgress?: (progress: number) => void;
 }
 
 export interface FaceDetection {

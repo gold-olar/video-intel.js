@@ -259,7 +259,11 @@ faces.frames.forEach(frame => {
   // Frame sampling interval in seconds
   // Smaller = more frames analyzed, slower processing
   // Larger = fewer frames, faster but might miss faces
+  // Must be greater than 0
   samplingRate?: number;            // Default: 2 seconds
+
+  // Called as frames are analyzed (0-100)
+  onProgress?: (progress: number) => void;
 }
 
 // Example configurations
@@ -648,12 +652,29 @@ async function processLongVideo(video: HTMLVideoElement) {
           ⚡ Performance Note
         </p>
         <p className="text-sm text-blue-700 dark:text-blue-300">
-          Face detection uses the TinyFaceDetector model (~190KB) for optimal speed. The model
-          is loaded from CDN on first use and cached in memory. Expect ~2 seconds for initial
-          model loading, then fast subsequent detections. Frame processing uses inputSize: 224
-          for 4x speedup with minimal accuracy impact.
+          Face detection uses the TinyFaceDetector model (~190KB) for optimal speed. The weights
+          are fetched on first use from a pinned commit of the face-api.js repository and cached in
+          memory — your video never leaves the browser. Expect ~2 seconds for initial model
+          loading, then fast subsequent detections. Frame processing uses inputSize: 224 for 4x
+          speedup with minimal accuracy impact, and frames are extracted one at a time so memory
+          stays flat however long the video is.
         </p>
       </div>
+
+      <h3>Self-hosting the model</h3>
+      <p>
+        To keep all network traffic on your own origin, host the face-api.js{' '}
+        <code>weights</code> directory (the TinyFaceDetector files) alongside your app and point
+        the loader at it:
+      </p>
+
+      <CodeBlock
+        language="typescript"
+        code={`import { ModelLoader } from 'videointel';
+
+const loader = new ModelLoader();
+await loader.loadFaceDetectionModel({ modelUrl: '/models/face-api' });`}
+      />
 
       <h2 id="examples">Common Examples</h2>
 
