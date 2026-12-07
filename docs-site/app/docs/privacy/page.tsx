@@ -246,6 +246,13 @@ export default function PrivacyPage() {
         The site may load resources from Content Delivery Networks (CDNs) to improve performance.
         These services may log access information.
       </p>
+      <p>
+        Face detection downloads model weights (~190KB) from a pinned commit of the face-api.js
+        repository on jsDelivr (falling back to raw.githubusercontent.com). Only the model weights
+        are requested — the video being analyzed never leaves your browser. You can host the
+        weights yourself and pass <code>modelUrl</code> to <code>ModelLoader</code> to avoid the
+        external request entirely.
+      </p>
 
       <h2 id="data-security">Data Security</h2>
       <p>We take data security seriously:</p>
